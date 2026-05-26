@@ -1,4 +1,3 @@
-
 #include <iostream>
 #include <vector>
 #include <algorithm>
@@ -8,13 +7,11 @@
 #include <unordered_map>
 using namespace std;
 
-
 static string Lowercase(string str) {
   for (char &c : str)
     c = tolower(static_cast<unsigned char>(c));
   return str;
 }
-
 
 template <typename V> class KeyValueStore {
   unordered_map<string, V> data;
@@ -31,7 +28,6 @@ public:
   const unordered_map<string, V> &all() const { return data; }
 };
 
-
 class BufferedFileReader {
   ifstream fin;
   char *buf;
@@ -43,16 +39,18 @@ public:
   BufferedFileReader(const string &path, size_t bufKB) {
     if (bufKB < 256 || bufKB > 1024)
       throw invalid_argument("Buffer size must be 256–1024 KB.");
+      
+    // FIX: Open file and verify BEFORE allocating memory to prevent leaks
+    fin.open(path, ios::binary);
+    if (!fin.is_open())
+      throw runtime_error("Cannot open file: " + path);
+      
     bufBytes = bufKB * 1024;
     buf = new char[bufBytes];
     finished = false;
     lastRead = 0;
-    fin.open(path, ios::binary);
-    if (!fin.is_open())
-      throw runtime_error("Cannot open file: " + path);
   }
   ~BufferedFileReader() { delete[] buf; }
-
 
   BufferedFileReader(const BufferedFileReader &) = delete;
   BufferedFileReader &operator=(const BufferedFileReader &) = delete;
@@ -62,7 +60,6 @@ public:
   size_t bytesRead() const { return lastRead; }
   size_t capacityKB() const { return bufBytes / 1024; }
 
- 
   size_t nextChunk() {
     if (finished)
       return 0;
@@ -73,60 +70,6 @@ public:
     return lastRead;
   }
 };
-
-class QueryProcessor {
-  VersionedIndex &idx;
-
-public:
-  explicit QueryProcessor(VersionedIndex &vi) : idx(vi) {}
-
- 
-  
-
-  
-  void diffQuery(const string &v1, const string &v2, const string &word) const {
-    int c1 = idx.wordFreq(v1, word);
-    int c2 = idx.wordFreq(v2, word);
-    cout << "Word     : " << Lowercase(word) << "\n"
-         << "Count in " << v1 << " : " << c1 << "\n"
-         << "Count in " << v2 << " : " << c2 << "\n"
-         << "Diff (" << v1 << " - " << v2 << ") : " << c1 - c2 << "\n";
-  }
-
-  void wordQuery(const string &ver, const string &word) const {
-    int cnt = idx.wordFreq(ver, word);
-    cout << "Word     : " << Lowercase(word) << "\n"
-         << "Count    : " << cnt << "\n";
-  }
-
- 
-  void topQuery(const string &ver, int m) const {
-    const auto &mp = idx.getMap(ver).all();
-    vector<pair<string, int>> items(mp.begin(), mp.end());
-
-        sort(items.begin(), items.end(),
-         [](const pair<string, int> &a, const pair<string, int> &b) {
-           return a.second != b.second ? a.second > b.second
-                                       : a.first < b.first;
-         });
-
-    if (m > (int)items.size())
-      m = (int)items.size();
-    cout << "Top " << m << " words:\n";
-    for (int i = 0; i < m; ++i)
-      cout << "  " << i + 1 << ". " << items[i].first << " — "
-           << items[i].second << "\n";
-  }
-};
-
-
-static string flag(int argc, char *argv[], const string &name) {
-  for (int i = 1; i + 1 < argc; ++i)
-    if (string(argv[i]) == name)
-      return argv[i + 1];
-  return "";
-}
-
 
 class Tokenizer {
 public:
@@ -166,14 +109,10 @@ public:
         carry.clear();
       }
     }
-
   }
 };
 
-
-
-
-
+// Moved VersionedIndex ABOVE QueryProcessor
 class VersionedIndex {
   unordered_map<string, KeyValueStore<int>> store; 
 public:
@@ -207,7 +146,6 @@ public:
     store[version] = freq;
   }
 
-  
   int wordFreq(const string &version, const string &word) const {
     auto it = store.find(version);
     if (it == store.end())
@@ -215,7 +153,6 @@ public:
     return it->second.get(Lowercase(word));
   }
 
-  
   const KeyValueStore<int> &getMap(const string &version) const {
     auto it = store.find(version);
     if (it == store.end())
@@ -224,14 +161,58 @@ public:
   }
 };
 
+// QueryProcessor can now safely use VersionedIndex methods
+class QueryProcessor {
+  VersionedIndex& idx;
 
+public:
+  explicit QueryProcessor(VersionedIndex &vi) : idx(vi) {}
 
+  void diffQuery(const string &v1, const string &v2, const string &word) const {
+    int c1 = idx.wordFreq(v1, word);
+    int c2 = idx.wordFreq(v2, word);
+    cout << "Word     : " << Lowercase(word) << "\n"
+         << "Count in " << v1 << " : " << c1 << "\n"
+         << "Count in " << v2 << " : " << c2 << "\n"
+         << "Diff (" << v1 << " - " << v2 << ") : " << c1 - c2 << "\n";
+  }
+
+  void wordQuery(const string &ver, const string &word) const {
+    int cnt = idx.wordFreq(ver, word);
+    cout << "Word     : " << Lowercase(word) << "\n"
+         << "Count    : " << cnt << "\n";
+  }
+
+  void topQuery(const string &ver, int m) const {
+    const auto &mp = idx.getMap(ver).all();
+    vector<pair<string, int>> items(mp.begin(), mp.end());
+
+    sort(items.begin(), items.end(),
+         [](const pair<string, int> &a, const pair<string, int> &b) {
+           return a.second != b.second ? a.second > b.second
+                                       : a.first < b.first;
+         });
+
+    if (m > (int)items.size())
+      m = (int)items.size();
+    cout << "Top " << m << " words:\n";
+    for (int i = 0; i < m; ++i)
+      cout << "  " << i + 1 << ". " << items[i].first << " — "
+           << items[i].second << "\n";
+  }
+};
+
+static string flag(int argc, char *argv[], const string &name) {
+  for (int i = 1; i + 1 < argc; ++i)
+    if (string(argv[i]) == name)
+      return argv[i + 1];
+  return "";
+}
 
 int main(int argc, char *argv[]) {
   try {
     auto t0 = chrono::steady_clock::now();
 
-    
     string bufStr = flag(argc, argv, "--buffer");
     string query = flag(argc, argv, "--query");
     if (query.empty() || bufStr.empty())
@@ -241,7 +222,6 @@ int main(int argc, char *argv[]) {
     size_t bufKB = stoul(bufStr);
     VersionedIndex vi;
 
-    
     if (query == "word" || query == "top") {
       string ver = flag(argc, argv, "--version");
       string file = flag(argc, argv, "--file");
@@ -269,7 +249,6 @@ int main(int argc, char *argv[]) {
         qp.topQuery(ver, stoi(ts));
       }
 
-      
     }
     else if (query == "diff") {
       string f1 = flag(argc, argv, "--file1");
@@ -281,7 +260,6 @@ int main(int argc, char *argv[]) {
         throw invalid_argument(
             "Need --file1,--version1,--file2,--version2,--word.");
 
-      
       vi.build(v2, f2, bufKB);
       vi.build(v1, f1, bufKB);
       QueryProcessor qp(vi);
@@ -302,7 +280,6 @@ int main(int argc, char *argv[]) {
     cout << "Time     : " << secs << " s\n";
 
   } 
-
   catch (const exception &e) {
     cerr << "Error: " << e.what() << "\n";
     return 1;
